@@ -13,104 +13,72 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
 
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 
 /**
- * Autonomous OpMode for BioBuzz Season.
- * Demonstrates a simple state machine for autonomous driving and launcher operation.
+ * Shoots, follows a path to parking, and stops.
  */
 @Autonomous(name = "VanguardAutoBioBuzz", group = "Autonomous")
 public class VanguardAutoBioBuzz extends LinearOpMode {
 
-    // --- Target Locations Map ---
-    final double SHOOTING_X = 470;
-    final double SHOOTING_Y = 1300;
-    final double SHOOTING_HEAD = 0;
+    // Waypoints are X and Y in millimeters, followed by heading in degrees.
+    private final Pose2D[] PARK_PATH = {
+            new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0),          // SHOOTING1
+            new Pose2D(DistanceUnit.MM, 0, -1306, AngleUnit.DEGREES, -89),    // PICKUP
+            new Pose2D(DistanceUnit.MM, -2037, -1280, AngleUnit.DEGREES, -93)  // PARKING
+    };
 
-    final double PARKING_X = 614;
-    final double PARKING_Y = 23;
-    final double PARKING_HEAD = 0;
+    private final double LAUNCHER_TARGET_VELOCITY = 1250;
+    private final double LAUNCHER_MIN_VELOCITY = 1200;
+    private final double FEED_DURATION_SECONDS = 5.0;
+    private final double STOP_SPEED = 0.0;
 
-    // Map variable defined in Constants area for autonomous target positions
-    final Map<String, Pose2D> TARGET_MAP = new HashMap<String, Pose2D>() {{
-        put("SHOOTING1", new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0));
-        put("SHOOTING2", new Pose2D(DistanceUnit.MM, -2980, 233, AngleUnit.DEGREES, -179));
-        put("PRE_PICKUP", new Pose2D(DistanceUnit.MM, -36, -18, AngleUnit.DEGREES, -89));
-        put("PRE_PARKING", new Pose2D(DistanceUnit.MM, -63, -20, AngleUnit.DEGREES, -89));
-        put("PICKUP", new Pose2D(DistanceUnit.MM, 0, -1306, AngleUnit.DEGREES, -89));
-        put("PARKING", new Pose2D(DistanceUnit.MM, -2037, -1280, AngleUnit.DEGREES, -93));
-    }};
-
-    // Motor & Servo Speed Constants
-    final double LAUNCHER_TARGET_VELOCITY = 1250;
-    final double LAUNCHER_MIN_VELOCITY = 1200;
-    final double FEED_TIME_SECONDS = 0.10;
-    final double STOP_SPEED = 0.0;
-    final double FULL_SPEED = 1.0;
-    double intakePower;
-
-    // Hardware Members
     private PCMSRoboticsDrive drive;
-    private DcMotorEx launcher = null;
-    private DcMotor intake = null;
-    private CRServo rightintakeservo = null;
-    private CRServo leftintakeservo = null;
-    private CRServo windmillservo = null;
+    private DcMotorEx launcher;
+    private DcMotor intake;
+    private CRServo rightintakeservo;
+    private CRServo leftintakeservo;
+    private CRServo windmillservo;
 
-    // State Machine Variables
     private enum State {
         IDLE,
-        DRIVE_TO_SHOOTING1,
-        DRIVE_TO_SHOOTING2,
-        DRIVE_TO_SHOOTING1_2,
-        DRIVE_TO_SHOOTING2_2,
-        DRIVE_TO_PRE_PRE_PICKUP,
-        DRIVE_TO_PRE_PICKUP,
-        DRIVE_TO_PICKUP,
-        DRIVE_TO_PRE_PARKING,
-        DRIVE_TO_PARKING,
-        SHOOT1,
-        SHOOT2,
-        SHOOT3,
+        SHOOT,
+        DRIVE_TO_PARK,
         STOP
     }
 
-    private State currentState = State.SHOOT1;
-    private final ElapsedTime stateTimer = new ElapsedTime();
-    private int shootStep = 0;
-
-    // Telemetry Tracking Variables (Matching TeleOp)
+    private State currentState = State.IDLE;
+    private int pathStep = 0;
+    private final ElapsedTime feedTimer = new ElapsedTime();
+    private double feedTimeSeconds = 0;
+    private boolean feeding = false;
     private double oldTime = 0.0;
-    private double lastLaunchVelocity = 0.0;
-    private int launchCount = 0;
-
 
     @Override
     public void runOpMode() {
         initHardware();
 
-        telemetry.addData("Status", "Initialized and Ready");
-        telemetry.update();
+        try {
+            telemetry.addData("Status", "Initialized and Ready");
+            telemetry.update();
 
-        waitForStart();
+            waitForStart();
+            transitionTo(State.SHOOT);
 
-        stateTimer.reset();
-        transitionTo(State.DRIVE_TO_PARKING);
+            while (opModeIsActive()) {
+                double newTime = getRuntime();
+                double loopTime = newTime - oldTime;
+                double frequency = (loopTime > 0) ? (1 / loopTime) : 0;
+                oldTime = newTime;
 
-        while (opModeIsActive()) {
-            double newTime = getRuntime();
-            double loopTime = newTime - oldTime;
-            double frequency = (loopTime > 0) ? (1 / loopTime) : 0;
-            oldTime = newTime;
-
-            drive.update();
-            updateStateLogic();
-            updateTelemetryData(frequency);
+                drive.update();
+                updateStateLogic();
+                updateTelemetryData(frequency);
+            }
+        } finally {
+            stopFeedersAndLauncher();
+            drive.mecanumDrive(0, 0, 0);
         }
-
-        stopFeedersAndLauncher();
     }
 
     private void initHardware() {
@@ -124,163 +92,70 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
 
         launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         launcher.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-
-        leftintakeservo.setPower(STOP_SPEED);
-        rightintakeservo.setPower(STOP_SPEED);
         leftintakeservo.setDirection(DcMotorSimple.Direction.REVERSE);
+        stopFeedersAndLauncher();
     }
 
     private void updateStateLogic() {
         switch (currentState) {
             case IDLE:
                 stopFeedersAndLauncher();
+                drive.mecanumDrive(0, 0, 0);
                 break;
 
-            case DRIVE_TO_SHOOTING1:
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("SHOOTING1"))) {
-                    transitionTo(State.SHOOT1);
+            case SHOOT:
+                launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
+                // Only count time when the feeders were actually running.
+                if (feeding) {
+                    feedTimeSeconds += feedTimer.seconds();
                 }
-                break;
-            case DRIVE_TO_SHOOTING2:
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("SHOOTING2"))) {
-                    transitionTo(State.SHOOT2);
-                }
-                break;
+                feedTimer.reset();
 
-            case DRIVE_TO_SHOOTING1_2:
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("SHOOTING1"))) {
-                    transitionTo(State.DRIVE_TO_SHOOTING2_2);
-                }
-                break;
-
-            case DRIVE_TO_SHOOTING2_2:
-                // Use driveToLocation with the target location map from Constants area
-                launcher.setVelocity(0);
-                if (drive.driveToLocation(TARGET_MAP.get("SHOOTING2"))) {
-                    transitionTo(State.SHOOT3);
+                if (feedTimeSeconds >= FEED_DURATION_SECONDS) {
+                    stopFeedersAndLauncher();
+                    transitionTo(State.DRIVE_TO_PARK);
+                } else {
+                    feeding = launcher.getVelocity() > LAUNCHER_MIN_VELOCITY;
+                    windmillservo.setPower(feeding ? -1 : STOP_SPEED);
+                    intake.setPower(feeding ? 0.75 : STOP_SPEED);
                 }
                 break;
 
-            case DRIVE_TO_PRE_PRE_PICKUP:
-                launcher.setVelocity(0);
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("SHOOTING1"))) {
-                    transitionTo(State.DRIVE_TO_PRE_PICKUP);
-                }
-                break;
-
-            case DRIVE_TO_PRE_PICKUP:
-                // Use driveToLocation with the target location map from Constants area
-                launcher.setVelocity(0);
-                if (drive.driveToLocation(TARGET_MAP.get("PRE_PICKUP"))) {
-                    intake.setPower(intakePower);
-                    rightintakeservo.setPower(intakePower);
-                    leftintakeservo.setPower(intakePower);
-                    transitionTo(State.DRIVE_TO_PICKUP);
-                }
-                break;
-
-            case DRIVE_TO_PRE_PARKING:
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("PRE_PARKING"))) {
-                    transitionTo(State.DRIVE_TO_PARKING);
-                }
-                break;
-            case DRIVE_TO_PICKUP:
-
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("PICKUP"))) {
-                    intake.setPower(intakePower);
-                    rightintakeservo.setPower(intakePower);
-                    leftintakeservo.setPower(intakePower);
-                    transitionTo(State.DRIVE_TO_PRE_PARKING);
-                }
-                break;
-            case DRIVE_TO_PARKING:
-                // Use driveToLocation with the target location map from Constants area
-                if (drive.driveToLocation(TARGET_MAP.get("PARKING"))) {
+            case DRIVE_TO_PARK:
+                if (followPath(PARK_PATH)) {
                     transitionTo(State.STOP);
                 }
                 break;
-            //           case PREP:
-//                launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
-            //             if (stateTimer.seconds() >= 2.0) {
-            //                  shootStep = 0;
-            //                   transitionTo(State.SHOOT1);
-//                }
-            //               break;
-
-            case SHOOT1:
-                launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
-                if (launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
-                    runShootingSequence();
-                    launchCount++;
-                }
-                if (launchCount == 3) {
-                    launchCount = 0;
-                    transitionTo(State.DRIVE_TO_PRE_PICKUP);
-                }
-                break;
-
-            case SHOOT2:
-                launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
-                if (launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
-                    runShootingSequence();
-
-                }
-                transitionTo(State.DRIVE_TO_PRE_PRE_PICKUP);
-
-                break;
-
-            case SHOOT3:
-                launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
-                if (launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
-                    runShootingSequence();
-
-                }
-                transitionTo(State.DRIVE_TO_PARKING);
-
-                break;
-
 
             case STOP:
-            default:
                 stopFeedersAndLauncher();
                 drive.mecanumDrive(0, 0, 0);
                 break;
         }
     }
 
-    private void runShootingSequence() {
-        if (launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
-            windmillservo.setPower(-1);
-            intake.setPower(.75);
-            while (launcher.getVelocity() >= LAUNCHER_TARGET_VELOCITY) {
-                sleep(1);
-            }
-        } else {
-            windmillservo.setPower(0);
+    // Call once per loop; move to the next waypoint only after reaching the current one.
+    private boolean followPath(Pose2D[] path) {
+        if (pathStep < path.length && drive.driveToLocation(path[pathStep])) {
+            pathStep++;
         }
-    }
-
-    private void stopFeeders() {
-        leftintakeservo.setPower(STOP_SPEED);
-        rightintakeservo.setPower(STOP_SPEED);
+        return pathStep >= path.length;
     }
 
     private void stopFeedersAndLauncher() {
-        stopFeeders();
-        if (launcher != null) {
-            launcher.setVelocity(STOP_SPEED);
-        }
+        leftintakeservo.setPower(STOP_SPEED);
+        rightintakeservo.setPower(STOP_SPEED);
+        windmillservo.setPower(STOP_SPEED);
+        intake.setPower(STOP_SPEED);
+        launcher.setVelocity(STOP_SPEED);
     }
 
     private void transitionTo(State newState) {
         currentState = newState;
-        stateTimer.reset();
+        pathStep = 0;
+        feedTimeSeconds = 0;
+        feeding = false;
+        feedTimer.reset();
     }
 
     private void updateTelemetryData(double frequency) {
@@ -298,9 +173,13 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
         }
         telemetry.addData("REV Hub Frequency", frequency);
         telemetry.addData("State", currentState);
-        telemetry.addData("Current Velocity", (launcher != null) ? launcher.getVelocity() : 0.0);
-        telemetry.addData("Last Launch Velocity", lastLaunchVelocity);
-        telemetry.addData("Total Launches", launchCount);
+        if (currentState == State.DRIVE_TO_PARK) {
+            telemetry.addData("Waypoint", "%d / %d", pathStep + 1, PARK_PATH.length);
+        }
+        if (currentState == State.SHOOT) {
+            telemetry.addData("Feed time", "%.1f / %.1f seconds", feedTimeSeconds, FEED_DURATION_SECONDS);
+        }
+        telemetry.addData("Current Velocity", launcher.getVelocity());
         telemetry.update();
     }
 }
