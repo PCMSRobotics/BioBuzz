@@ -27,6 +27,7 @@ public class VanguardTeleopBioBuzz extends OpMode {
     public static double LAUNCHER_TARGET_VELOCITY = 1300;
     public static double LAUNCHER_MIN_VELOCITY = 1200;
     public static double CONTROLLER_DEADBAND = 0.1;
+    public static double INTAKE_POWER = 1;
 
     // Declare OpMode members.
     private PCMSRoboticsDrive drive;
@@ -36,8 +37,8 @@ public class VanguardTeleopBioBuzz extends OpMode {
     private CRServo rightIntakeServo = null;
     private CRServo windmillServo = null;
 
-    double intakePower;
     double oldTime = 0;
+    double FieldDrive = 0;
 
     @Override
     public void init() {
@@ -86,12 +87,19 @@ public class VanguardTeleopBioBuzz extends OpMode {
         // Drive controls
         if (gamepad1.dpad_up) {
             arrived = drive.driveToLocation(0, 0, 0);
-        } else if (gamepad1.left_bumper) {
+        }
+        if (gamepad1.x && FieldDrive == 0) {
+            FieldDrive = 1;
+        }
+        if (gamepad1.x && FieldDrive == 1) {
+            FieldDrive = 0;
+        }
+        if (FieldDrive == 1) {
             drive.mecanumDriveField(-stickLY, stickLX, stickRX);
-        } else {
+        }
+        if (FieldDrive == 0) {
             drive.mecanumDrive(-stickLY, stickLX, stickRX);
         }
-
         // Position reset
         if (gamepad1.a) {
             drive.resetPosAndIMU();
@@ -99,11 +107,22 @@ public class VanguardTeleopBioBuzz extends OpMode {
 
         // Intake and launch controls
         // Intake power calculation from triggers
-        intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
         // Apply intake power to intake motor and servos
-        intake.setPower(intakePower);
-        leftIntakeServo.setPower(-intakePower);
-        rightIntakeServo.setPower(-intakePower);
+        if (gamepad1.right_trigger > .6) {
+            intake.setPower(INTAKE_POWER);
+            leftIntakeServo.setPower(-INTAKE_POWER);
+            rightIntakeServo.setPower(-INTAKE_POWER);
+        }
+        if (gamepad1.left_trigger > .6) {
+            intake.setPower(-INTAKE_POWER);
+            leftIntakeServo.setPower(INTAKE_POWER);
+            rightIntakeServo.setPower(INTAKE_POWER);
+        }
+        if (gamepad1.right_trigger < .6 && gamepad1.left_trigger < .6) {
+            intake.setPower(0);
+            leftIntakeServo.setPower(0);
+            rightIntakeServo.setPower(0);
+        }
 
         launch();
         drive.update();
@@ -131,16 +150,20 @@ public class VanguardTeleopBioBuzz extends OpMode {
     void launch() {
         if (gamepad1.right_bumper) {
             launcher.setVelocity(LAUNCHER_TARGET_VELOCITY);
-        } else {
-            launcher.setVelocity(0);
-        }
+            if (gamepad1.right_bumper && launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
+                windmillServo.setPower(1);
+            }
 
-        if (gamepad1.right_bumper && launcher.getVelocity() > LAUNCHER_MIN_VELOCITY) {
-            windmillServo.setPower(1);
-        } else if (gamepad1.dpad_down) {
-            windmillServo.setPower(-1);
-        } else {
+        }
+        if (gamepad1.right_bumper == false && gamepad1.left_bumper == false) {
+            launcher.setVelocity(0);
             windmillServo.setPower(0);
+        }
+        if (gamepad1.left_bumper) {
+            windmillServo.setPower(-1);
+            intake.setPower(-INTAKE_POWER);
+            leftIntakeServo.setPower(INTAKE_POWER);
+            rightIntakeServo.setPower(INTAKE_POWER);
         }
     }
 }
