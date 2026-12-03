@@ -22,10 +22,15 @@ import java.util.Locale;
 public class VanguardAutoBioBuzz extends LinearOpMode {
 
     // Waypoints are X and Y in millimeters, followed by heading in degrees.
-    private final Pose2D[] PARK_PATH = {
+    private final Pose2D[] FLOWER_PATH = {
             new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0),          // SHOOTING1
-            new Pose2D(DistanceUnit.MM, 0, -1306, AngleUnit.DEGREES, -89),    // PICKUP
-            new Pose2D(DistanceUnit.MM, -2037, -1280, AngleUnit.DEGREES, -93)  // PARKING
+            new Pose2D(DistanceUnit.MM, -330, -1018, AngleUnit.DEGREES, 0),    // PICKUP
+            new Pose2D(DistanceUnit.MM, -2207, -1167, AngleUnit.DEGREES, -93)  // PARKING
+    };
+    private final Pose2D[] HIVE_PATH = {
+            new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0),          // SHOOTING1
+            new Pose2D(DistanceUnit.MM, -2489, 33, AngleUnit.DEGREES, 0),    // PICKUP
+            new Pose2D(DistanceUnit.MM, -2762, -1169, AngleUnit.DEGREES, 0)  // PARKING
     };
 
     private final double LAUNCHER_TARGET_VELOCITY = 1250;
@@ -122,7 +127,7 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
                 break;
 
             case DRIVE_TO_PARK:
-                if (followPath(PARK_PATH)) {
+                if (followPath(FLOWER_PATH)) {
                     transitionTo(State.STOP);
                 }
                 break;
@@ -174,7 +179,7 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
         telemetry.addData("REV Hub Frequency", frequency);
         telemetry.addData("State", currentState);
         if (currentState == State.DRIVE_TO_PARK) {
-            telemetry.addData("Waypoint", "%d / %d", pathStep + 1, PARK_PATH.length);
+            telemetry.addData("Waypoint", "%d / %d", pathStep + 1, FLOWER_PATH.length);
         }
         if (currentState == State.SHOOT) {
             telemetry.addData("Feed time", "%.1f / %.1f seconds", feedTimeSeconds, FEED_DURATION_SECONDS);
