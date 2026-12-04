@@ -13,30 +13,34 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;
 
+import com.acmerobotics.dashboard.config.Config;
+
 import java.util.Locale;
 
 /**
  * Shoots, follows a path to parking, and stops.
  */
+@Config
 @Autonomous(name = "VanguardAutoBioBuzz", group = "Autonomous")
 public class VanguardAutoBioBuzz extends LinearOpMode {
 
     // Waypoints are X and Y in millimeters, followed by heading in degrees.
-    private final Pose2D[] FLOWER_PATH = {
+    static final Pose2D[] FLOWER_PATH = {
             new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0),          // SHOOTING1
             new Pose2D(DistanceUnit.MM, -330, -1018, AngleUnit.DEGREES, 0),    // PICKUP
             new Pose2D(DistanceUnit.MM, -2207, -1167, AngleUnit.DEGREES, -93)  // PARKING
     };
-    private final Pose2D[] HIVE_PATH = {
+    static final Pose2D[] HIVE_PATH = {
             new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0),          // SHOOTING1
             new Pose2D(DistanceUnit.MM, -2489, 33, AngleUnit.DEGREES, 0),    // PICKUP
             new Pose2D(DistanceUnit.MM, -2762, -1169, AngleUnit.DEGREES, 0)  // PARKING
     };
 
-    private final double LAUNCHER_TARGET_VELOCITY = 1250;
-    private final double LAUNCHER_MIN_VELOCITY = 1200;
-    private final double FEED_DURATION_SECONDS = 5.0;
-    private final double STOP_SPEED = 0.0;
+    public static final double LAUNCHER_TARGET_VELOCITY = 1250;
+    public static final double LAUNCHER_MIN_VELOCITY = 1200;
+    public static final double FEED_DURATION_SECONDS = 5.0;
+    public static final double STOP_SPEED = 0.0;
+    public static Pose2D[] SELECTED_PATH = FLOWER_PATH;
 
     private PCMSRoboticsDrive drive;
     private DcMotorEx launcher;
@@ -65,6 +69,15 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
 
         try {
             telemetry.addData("Status", "Initialized and Ready");
+            if (gamepad1.b) {
+                SELECTED_PATH = FLOWER_PATH;
+                telemetry.addData("Path", "FLOWER_PATH");
+            } else if (gamepad1.y) {
+                SELECTED_PATH = HIVE_PATH;
+                telemetry.addData("Path", "HIVE_PATH");
+            } else {
+                telemetry.addData("Path", "NO_PATH_SELECTED_RIP");
+            }
             telemetry.update();
 
             waitForStart();
@@ -127,7 +140,7 @@ public class VanguardAutoBioBuzz extends LinearOpMode {
                 break;
 
             case DRIVE_TO_PARK:
-                if (followPath(FLOWER_PATH)) {
+                if (followPath(SELECTED_PATH)) {
                     transitionTo(State.STOP);
                 }
                 break;
